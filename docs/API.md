@@ -85,6 +85,8 @@ Network details the frontend needs: `network`, `networkPassphrase`, `rpcUrl`, `c
   "totalDonated": "52000000000",
   "totalReleased": "18000000000",
   "totalRefunded": "0",
+  "totalPledged": "12000000000",
+  "totalMatched": "5000000000",
   "donors": 11,
   "verifiers": 2,
   "milestonesVerified": 5
@@ -109,6 +111,8 @@ Returns a time series of daily platform statistics snapshots for charting.
       "totalDonated": "52000000000",
       "totalReleased": "18000000000",
       "totalRefunded": "0",
+      "totalPledged": "12000000000",
+      "totalMatched": "5000000000",
       "donors": 11,
       "verifiers": 2,
       "milestonesVerified": 5

@@ -70,6 +70,8 @@ describe('Daily stats history', () => {
       totalDonated: '500',
       totalReleased: '300',
       totalRefunded: '0',
+      totalPledged: '0',
+      totalMatched: '0',
       donors: 1,
       verifiers: 1,
       milestonesVerified: 1,
@@ -162,10 +164,49 @@ describe('Daily stats history', () => {
       totalDonated: snapshot!.totalDonated,
       totalReleased: snapshot!.totalReleased,
       totalRefunded: snapshot!.totalRefunded,
+      totalPledged: snapshot!.totalPledged,
+      totalMatched: snapshot!.totalMatched,
       donors: snapshot!.donors,
       verifiers: snapshot!.verifiers,
       milestonesVerified: snapshot!.milestonesVerified,
     }).toEqual(stats);
+  });
+
+  it('includes totalPledged and totalMatched in /stats and daily snapshots', async () => {
+    const campaign = chainCampaign({ raised: 500n });
+    await index(campaign, [events.created(0n, campaign.creator)]);
+
+    const donor = account();
+    const sponsor = account();
+    const bigPledge = '900719925474099300';
+    await db.query(
+      `INSERT INTO pledges (pledge_id, campaign_id, donor, pledged_amount)
+       VALUES (1, 0, $1, $2), (2, 0, $1, '250')`,
+      [donor, bigPledge],
+    );
+    await db.query(
+      `INSERT INTO sponsor_pool_matches
+         (event_id, ledger, tx_hash, created_at, campaign_id, sponsor, donor, donation_amount, matched_amount)
+       VALUES
+         ('m1', 10, 'tx1', now(), 0, $1, $2, '300', '150'),
+         ('m2', 11, 'tx2', now(), 0, $1, $2, '400', '200')`,
+      [sponsor, donor],
+    );
+
+    app.cache.clear();
+    const stats = (await app.inject({ url: '/stats' })).json();
+    expect(stats.totalPledged).toBe('900719925474099550');
+    expect(stats.totalMatched).toBe('350');
+
+    await snapshotStats(db, '2026-10-17');
+    const historyRes = await app.inject({ url: '/stats/history' });
+    const row = historyRes
+      .json()
+      .items.find((r: { snapshotDate: string }) => r.snapshotDate.startsWith('2026-10-17'));
+    expect(row).toMatchObject({
+      totalPledged: '900719925474099550',
+      totalMatched: '350',
+    });
   });
 });
 

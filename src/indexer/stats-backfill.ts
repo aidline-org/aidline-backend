@@ -34,6 +34,8 @@ export async function backfillStatsHistory(
          (SELECT min(created_at)::date FROM donations),
          (SELECT min(created_at)::date FROM milestone_releases),
          (SELECT min(created_at)::date FROM refunds),
+         (SELECT min(created_at)::date FROM pledge_events WHERE event_type = 'created'),
+         (SELECT min(created_at)::date FROM sponsor_pool_matches),
          (SELECT min(created_at)::date FROM campaigns)
        ) AS start_date
      ), days AS (
@@ -42,7 +44,7 @@ export async function backfillStatsHistory(
        WHERE start_date IS NOT NULL AND start_date <= $1::date
      ), ins AS (
        INSERT INTO daily_stats_snapshots
-         (snapshot_date, campaigns, active_campaigns, total_donated, total_released, total_refunded, donors, verifiers, milestones_verified)
+         (snapshot_date, campaigns, active_campaigns, total_donated, total_released, total_refunded, total_pledged, total_matched, donors, verifiers, milestones_verified)
        SELECT
          d.day,
          (SELECT count(*)::int FROM campaigns c WHERE c.created_at::date <= d.day),
@@ -53,6 +55,8 @@ export async function backfillStatsHistory(
          COALESCE((SELECT sum(amount) FROM donations x WHERE x.created_at::date <= d.day), 0),
          COALESCE((SELECT sum(amount) FROM milestone_releases x WHERE x.created_at::date <= d.day), 0),
          COALESCE((SELECT sum(amount) FROM refunds x WHERE x.created_at::date <= d.day), 0),
+         COALESCE((SELECT sum(amount) FROM pledge_events x WHERE x.event_type = 'created' AND x.created_at::date <= d.day), 0),
+         COALESCE((SELECT sum(matched_amount) FROM sponsor_pool_matches x WHERE x.created_at::date <= d.day), 0),
          (SELECT count(DISTINCT donor)::int FROM donations x WHERE x.created_at::date <= d.day),
          (SELECT count(*)::int FROM verifiers WHERE active),
          (SELECT count(*)::int FROM milestone_releases x WHERE x.created_at::date <= d.day)

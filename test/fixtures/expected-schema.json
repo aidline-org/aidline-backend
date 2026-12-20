@@ -57,6 +57,8 @@
     "total_donated": "numeric",
     "total_released": "numeric",
     "total_refunded": "numeric",
+    "total_pledged": "numeric",
+    "total_matched": "numeric",
     "donors": "integer",
     "verifiers": "integer",
     "milestones_verified": "integer",

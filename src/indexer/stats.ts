@@ -6,6 +6,8 @@ export interface PlatformStats {
   totalDonated: string;
   totalReleased: string;
   totalRefunded: string;
+  totalPledged: string;
+  totalMatched: string;
   donors: number;
   verifiers: number;
   milestonesVerified: number;
@@ -30,6 +32,8 @@ const STATS_QUERY = `SELECT
   (SELECT COALESCE(sum(raised), 0) FROM campaigns) AS "totalDonated",
   (SELECT COALESCE(sum(released), 0) FROM campaigns) AS "totalReleased",
   (SELECT COALESCE(sum(amount), 0) FROM refunds) AS "totalRefunded",
+  (SELECT COALESCE(sum(pledged_amount), 0) FROM pledges) AS "totalPledged",
+  (SELECT COALESCE(sum(matched_amount), 0) FROM sponsor_pool_matches) AS "totalMatched",
   (SELECT count(DISTINCT donor)::int FROM donations) AS donors,
   (SELECT count(*)::int FROM verifiers WHERE active) AS verifiers,
   (SELECT count(*)::int FROM milestone_releases) AS "milestonesVerified"`;
@@ -60,9 +64,11 @@ export async function snapshotStats(db: Db, date?: string): Promise<boolean> {
   const result = await db.query(
     `INSERT INTO daily_stats_snapshots
        (snapshot_date, campaigns, active_campaigns, total_donated,
-        total_released, total_refunded, donors, verifiers, milestones_verified)
+        total_released, total_refunded, total_pledged, total_matched,
+        donors, verifiers, milestones_verified)
      SELECT $1::date, s.campaigns, s."activeCampaigns", s."totalDonated", s."totalReleased",
-            s."totalRefunded", s.donors, s.verifiers, s."milestonesVerified"
+            s."totalRefunded", s."totalPledged", s."totalMatched",
+            s.donors, s.verifiers, s."milestonesVerified"
      FROM (${STATS_QUERY}) s
      ON CONFLICT (snapshot_date) DO UPDATE SET
        campaigns = EXCLUDED.campaigns,
@@ -70,6 +76,8 @@ export async function snapshotStats(db: Db, date?: string): Promise<boolean> {
        total_donated = EXCLUDED.total_donated,
        total_released = EXCLUDED.total_released,
        total_refunded = EXCLUDED.total_refunded,
+       total_pledged = EXCLUDED.total_pledged,
+       total_matched = EXCLUDED.total_matched,
        donors = EXCLUDED.donors,
        verifiers = EXCLUDED.verifiers,
        milestones_verified = EXCLUDED.milestones_verified`,
@@ -93,11 +101,14 @@ export async function getStatsHistory(db: Db): Promise<DailySnapshot[]> {
     total_donated: string;
     total_released: string;
     total_refunded: string;
+    total_pledged: string;
+    total_matched: string;
     donors: number;
     verifiers: number;
     milestones_verified: number;
   }>(`SELECT snapshot_date, campaigns, active_campaigns,
              total_donated, total_released, total_refunded,
+             total_pledged, total_matched,
              donors, verifiers, milestones_verified
       FROM daily_stats_snapshots
       ORDER BY snapshot_date ASC`);
@@ -109,6 +120,8 @@ export async function getStatsHistory(db: Db): Promise<DailySnapshot[]> {
     totalDonated: r.total_donated,
     totalReleased: r.total_released,
     totalRefunded: r.total_refunded,
+    totalPledged: r.total_pledged,
+    totalMatched: r.total_matched,
     donors: r.donors,
     verifiers: r.verifiers,
     milestonesVerified: r.milestones_verified,

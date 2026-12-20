@@ -13,6 +13,8 @@ const statsFields = {
   totalDonated: amount,
   totalReleased: amount,
   totalRefunded: amount,
+  totalPledged: amount,
+  totalMatched: amount,
   donors: count,
   verifiers: count,
   milestonesVerified: count,
