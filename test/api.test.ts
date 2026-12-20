@@ -718,4 +718,31 @@ describe('API', () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toMatch(/html/);
   });
+
+  it('reports slashedRecovered from indexed verifier bond slash events on campaign detail', async () => {
+    const campaign = chainCampaign({ id: 0n, raised: 1000n });
+    const other = chainCampaign({ id: 1n, raised: 500n });
+    const verifier = account();
+    await index(campaign, [events.created(0n, campaign.creator)]);
+    await index(other, [events.created(1n, other.creator)]);
+
+    expect((await app.inject({ url: '/campaigns/0' })).json().slashedRecovered).toBe('0');
+
+    const bigSlash = '900719925474099300';
+    await db.query(
+      `INSERT INTO verifier_bond_events
+         (event_id, event_type, verifier, campaign_id, amount, ledger, tx_hash, created_at)
+       VALUES
+         ('sl-1', 'slashed', $1, 0, $2, 10, 'tx-sl-1', now()),
+         ('sl-2', 'slashed', $1, 0, '250', 11, 'tx-sl-2', now()),
+         ('sl-3', 'posted',  $1, 0, '9999', 12, 'tx-post', now()),
+         ('sl-4', 'slashed', $1, 1, '500', 13, 'tx-sl-other', now())`,
+      [verifier, bigSlash],
+    );
+
+    expect((await app.inject({ url: '/campaigns/0' })).json().slashedRecovered).toBe(
+      '900719925474099550',
+    );
+    expect((await app.inject({ url: '/campaigns/1' })).json().slashedRecovered).toBe('500');
+  });
 });

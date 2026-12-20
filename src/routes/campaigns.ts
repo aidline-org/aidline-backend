@@ -281,11 +281,24 @@ export async function campaignRoutes(app: FastifyInstance) {
 
       const { metadataDescription, ...campaign } = row;
       if (campaign.metadata) campaign.metadata.description = metadataDescription;
-      const advances = await app.db.query(
-        `SELECT verifier, milestone_index AS "milestoneIndex", amount, tx_hash AS "txHash", created_at AS "createdAt" FROM emergency_advances WHERE campaign_id=$1 ORDER BY created_at DESC`,
-        [id.toString()],
-      );
-      return { ...campaign, milestones, emergencyAdvances: advances.rows };
+      const [advances, slashed] = await Promise.all([
+        app.db.query(
+          `SELECT verifier, milestone_index AS "milestoneIndex", amount, tx_hash AS "txHash", created_at AS "createdAt" FROM emergency_advances WHERE campaign_id=$1 ORDER BY created_at DESC`,
+          [id.toString()],
+        ),
+        app.db.query<{ slashedRecovered: string }>(
+          `SELECT COALESCE(sum(amount), 0) AS "slashedRecovered"
+           FROM verifier_bond_events
+           WHERE event_type = 'slashed' AND campaign_id = $1`,
+          [id.toString()],
+        ),
+      ]);
+      return {
+        ...campaign,
+        milestones,
+        emergencyAdvances: advances.rows,
+        slashedRecovered: slashed.rows[0]?.slashedRecovered ?? '0',
+      };
     },
   );
 

@@ -1,4 +1,4 @@
-import { xdr } from '@stellar/stellar-sdk';
+import { nativeToScVal, xdr } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 
 import { decodeEvent } from '../src/stellar/events.js';
@@ -61,5 +61,25 @@ describe('decodeEvent', () => {
       topic: [xdr.ScVal.scvSymbol('donated'), xdr.ScVal.scvSymbol('abc')],
     };
     expect(() => decodeEvent(raw)).toThrow(SyntaxError);
+  });
+
+  it('decodes vb_slash bond slash events with campaign id and i128 amount', () => {
+    const verifier = account();
+    const raw = {
+      ...events.donated(7n, verifier, 1n),
+      topic: [
+        xdr.ScVal.scvSymbol('vb_slash'),
+        nativeToScVal(verifier, { type: 'address' }),
+        xdr.ScVal.scvU64(xdr.Uint64.fromString('7')),
+      ],
+      value: nativeToScVal(5000n, { type: 'i128' }),
+    };
+    const decoded = decodeEvent(raw);
+    expect(decoded).toMatchObject({
+      type: 'bond_slashed',
+      verifier,
+      campaignId: 7n,
+      amount: 5000n,
+    });
   });
 });

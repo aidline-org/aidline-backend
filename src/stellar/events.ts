@@ -198,13 +198,20 @@ export function decodeEvent(ev: rpc.Api.EventResponse): AidlineEvent | null {
         amount: BigInt(data.amount as bigint),
       };
     case 'bond_slashed':
+    case 'vb_slash': {
+      const rawVal = scValToNative(ev.value);
+      const slashedAmount =
+        typeof rawVal === 'bigint' || typeof rawVal === 'number' || typeof rawVal === 'string'
+          ? BigInt(rawVal)
+          : BigInt((rawVal as Record<string, unknown>).slashed_amount as bigint);
       return {
         ...base,
         type: 'bond_slashed',
         verifier: String(topics[1]),
         campaignId: BigInt(topics[2]),
-        amount: BigInt(data.slashed_amount as bigint),
+        amount: slashedAmount,
       };
+    }
     case 'emergency_advance_released':
       return {
         ...base,
