@@ -6,7 +6,12 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Db } from '../src/db/pool.js';
 import { Indexer, type EventSource } from '../src/indexer/indexer.js';
-import { parseGdacsFeed, pollGdacs, startGdacsScheduler } from '../src/jobs/gdacs.js';
+import {
+  nextGdacsDelay,
+  parseGdacsFeed,
+  pollGdacs,
+  startGdacsScheduler,
+} from '../src/jobs/gdacs.js';
 import type { ChainCampaign } from '../src/stellar/contract.js';
 import { account, chainCampaign, CONTRACT_ID, events, resetDb, setupApp } from './helpers.js';
 
@@ -111,7 +116,73 @@ describe('GDACS alerts', () => {
       await indexer.syncOnce();
       expect((await db.query('SELECT count(*)::int AS n FROM donations')).rows[0].n).toBe(1);
     } finally {
-      clearInterval(timer);
+      timer.stop();
+    }
+  });
+
+  it('backs off exponentially up to a cap, logs once per outage, and resets on recovery', async () => {
+    vi.useFakeTimers();
+    try {
+      expect(nextGdacsDelay(1000, 0, 4000)).toBe(1000);
+      expect(nextGdacsDelay(1000, 1, 4000)).toBe(2000);
+      expect(nextGdacsDelay(1000, 2, 4000)).toBe(4000);
+      expect(nextGdacsDelay(1000, 5, 4000)).toBe(4000);
+
+      let shouldFail = true;
+      const fetchSpy = vi.fn(async () => {
+        if (shouldFail) throw new Error('feed outage');
+        return new Response('<rss><channel></channel></rss>', { status: 200 });
+      }) as unknown as typeof fetch;
+      const log = { info: vi.fn(), error: vi.fn() };
+
+      const scheduler = startGdacsScheduler(db, 'https://feed.test', 1000, log, fetchSpy, {
+        maxBackoffMs: 4000,
+      });
+
+      try {
+        // Initial poll runs immediately and fails -> logs once, schedules retry in 2000ms
+        await vi.advanceTimersByTimeAsync(0);
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(log.error).toHaveBeenCalledTimes(1);
+
+        // Before 2000ms: no retry yet
+        await vi.advanceTimersByTimeAsync(1999);
+        expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+        // At 2000ms: 2nd failure -> no extra error log, schedules retry in 4000ms (cap)
+        await vi.advanceTimersByTimeAsync(1);
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+        expect(log.error).toHaveBeenCalledTimes(1);
+
+        // Before 4000ms: no retry yet
+        await vi.advanceTimersByTimeAsync(3999);
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+        // At 4000ms: 3rd failure -> still no extra error log, stays capped at 4000ms
+        await vi.advanceTimersByTimeAsync(1);
+        expect(fetchSpy).toHaveBeenCalledTimes(3);
+        expect(log.error).toHaveBeenCalledTimes(1);
+
+        // Feed recovers on 4th poll (after 4000ms) -> logs recovery & resets delay to 1000ms
+        shouldFail = false;
+        await vi.advanceTimersByTimeAsync(4000);
+        expect(fetchSpy).toHaveBeenCalledTimes(4);
+        expect(log.info).toHaveBeenCalledWith(expect.stringContaining('recovered after 3'));
+
+        // Next poll runs at normal 1000ms interval
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(fetchSpy).toHaveBeenCalledTimes(5);
+
+        // A brand-new outage logs once again
+        shouldFail = true;
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(fetchSpy).toHaveBeenCalledTimes(6);
+        expect(log.error).toHaveBeenCalledTimes(2);
+      } finally {
+        scheduler.stop();
+      }
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

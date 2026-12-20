@@ -143,7 +143,7 @@ async function main() {
     indexer?.stop();
     if (keeperTimer) clearInterval(keeperTimer);
     clearInterval(statsTimer);
-    if (gdacsTimer) clearInterval(gdacsTimer);
+    if (gdacsTimer) gdacsTimer.stop();
     clearInterval(webhookTimer);
     await app.close();
     await db.end();
