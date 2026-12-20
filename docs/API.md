@@ -369,7 +369,7 @@ Returns `201 { "id", "uri", "files" }`. Each file has `name`, `type`, `size` (by
 
 ### `GET /verifiers`
 
-Verifiers that are active on chain, with their profile when one exists.
+Verifiers that are active on chain, with their profile when one exists. Accepts the shared `limit` (1–100, default 20), `offset` (default 0), and optional `country` (case-insensitive) query parameters, returning `{ items, total }`.
 
 ### `GET /verifiers/:address`
 
@@ -487,11 +487,11 @@ Body `{ "url": "https://example.org/hook" }`. Returns `201 { id, campaignId, url
 
 Returns `{ items: [{ id, campaignId, createdAt }] }`. URLs are never included in the response. Requires the wallet signature headers with `purpose: webhooks:list` and `x-stellar-campaign` matching the campaign id; the signer must be the campaign creator.
 
-| Status | body `error`   | Condition                                               |
-| ------ | -------------- | ------------------------------------------------------- |
-| 401    | `unauthorized` | Missing, expired, invalid or replayed signature         |
+| Status | body `error`   | Condition                                                   |
+| ------ | -------------- | ----------------------------------------------------------- |
+| 401    | `unauthorized` | Missing, expired, invalid or replayed signature             |
 | 403    | `forbidden`    | Signer is not the campaign creator, or campaign id mismatch |
-| 404    | `not_found`    | Campaign does not exist                                 |
+| 404    | `not_found`    | Campaign does not exist                                     |
 
 ### `DELETE /webhooks/:id`
 
@@ -501,11 +501,11 @@ Unsubscribes and removes pending deliveries. Returns `204`.
 
 Returns `{ items: [...] }` with `status`, `attempts`, `nextAttemptAt`, `lastError`, `payload` and `createdAt`, for debugging a receiver. Requires the wallet signature headers with `purpose: webhooks:list` and `x-stellar-campaign` set to the subscription's campaign id; the signer must be the campaign creator.
 
-| Status | body `error`   | Condition                                                        |
-| ------ | -------------- | ---------------------------------------------------------------- |
-| 401    | `unauthorized` | Missing, expired, invalid or replayed signature                  |
-| 403    | `forbidden`    | Signer is not the campaign creator, or campaign id mismatch      |
-| 404    | `not_found`    | Subscription does not exist                                      |
+| Status | body `error`   | Condition                                                   |
+| ------ | -------------- | ----------------------------------------------------------- |
+| 401    | `unauthorized` | Missing, expired, invalid or replayed signature             |
+| 403    | `forbidden`    | Signer is not the campaign creator, or campaign id mismatch |
+| 404    | `not_found`    | Subscription does not exist                                 |
 
 The POST body for a delivery:
 

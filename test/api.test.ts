@@ -333,6 +333,25 @@ describe('API', () => {
     expect(await addressesFor('?country=Ghana')).toEqual([]);
   });
 
+  it('paginates active verifiers with limit, offset, and total', async () => {
+    const addrs = Array.from({ length: 22 }, () => account());
+    await index(
+      chainCampaign(),
+      addrs.map((addr) => events.verifier(addr, true)),
+    );
+
+    const firstDefault = (await app.inject({ url: '/verifiers' })).json();
+    expect(firstDefault.total).toBe(22);
+    expect(firstDefault.items).toHaveLength(20);
+
+    const secondPage = (await app.inject({ url: '/verifiers?limit=5&offset=20' })).json();
+    expect(secondPage.total).toBe(22);
+    expect(secondPage.items).toHaveLength(2);
+
+    const invalid = await app.inject({ url: '/verifiers?limit=0' });
+    expect(invalid.statusCode).toBe(400);
+  });
+
   it('lists campaigns for a verifier with milestone counts', async () => {
     const verifier = account();
     const other = account();

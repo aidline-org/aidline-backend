@@ -3,7 +3,13 @@ import { z } from 'zod';
 
 import { verifySignedRequest } from '../lib/auth.js';
 import { JSON_BODY_LIMIT, pagination, stellarAddress, writeRateLimits } from '../lib/http.js';
-import { amount, errorResponse, nullableDateTime, nullableString } from '../lib/openapi.js';
+import {
+  amount,
+  errorResponse,
+  nullableDateTime,
+  nullableString,
+  pagination as paginationSchema,
+} from '../lib/openapi.js';
 import type { VerifierStatsReader } from '../stellar/contract.js';
 
 /** How long one `verifier_stats` read is reused. Short, because approvals land on chain. */
@@ -114,6 +120,7 @@ export async function verifierRoutes(app: FastifyInstance) {
         querystring: {
           type: 'object',
           properties: {
+            ...paginationSchema,
             country: {
               type: 'string',
               description: 'Only verifiers in this country. Matching ignores case.',
@@ -125,14 +132,15 @@ export async function verifierRoutes(app: FastifyInstance) {
             type: 'object',
             properties: {
               items: { type: 'array', items: verifierSummary },
+              total: { type: 'integer' },
             },
           },
         },
       },
     },
     async (req) => {
-      const { country } = z
-        .object({
+      const { country, limit, offset } = pagination
+        .extend({
           country: z
             .string()
             .trim()
@@ -140,14 +148,22 @@ export async function verifierRoutes(app: FastifyInstance) {
             .transform((v) => v || undefined),
         })
         .parse(req.query);
-      const { rows } = await app.db.query(
-        `SELECT address, org_name AS "orgName", website, country, description, bond_amount AS "bondAmount", ever_slashed AS "everSlashed", deregistered_at AS "deregisteredAt"
-         FROM verifiers
-         WHERE active AND ($1::text IS NULL OR lower(country) = lower($1))
-         ORDER BY org_name NULLS LAST, address`,
-        [country ?? null],
-      );
-      return { items: rows };
+      const where = 'active AND ($1::text IS NULL OR lower(country) = lower($1))';
+      const [{ rows }, { rows: totals }] = await Promise.all([
+        app.db.query(
+          `SELECT address, org_name AS "orgName", website, country, description, bond_amount AS "bondAmount", ever_slashed AS "everSlashed", deregistered_at AS "deregisteredAt"
+           FROM verifiers
+           WHERE ${where}
+           ORDER BY org_name NULLS LAST, address
+           LIMIT $2 OFFSET $3`,
+          [country ?? null, limit, offset],
+        ),
+        app.db.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM verifiers WHERE ${where}`,
+          [country ?? null],
+        ),
+      ]);
+      return { items: rows, total: totals[0]?.count ?? 0 };
     },
   );
 
