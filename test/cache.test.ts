@@ -113,4 +113,70 @@ describe('cached read endpoints', () => {
     expect(releasesAfter.headers['x-cache']).toBe('MISS');
     expect(releasesAfter.json().items).toHaveLength(1);
   });
+
+  it('sends ETag and returns 304 on matching If-None-Match for /releases and /campaigns until data changes', async () => {
+    const firstReleases = await app.inject({ url: '/releases' });
+    expect(firstReleases.statusCode).toBe(200);
+    const releasesEtag = String(firstReleases.headers.etag ?? '');
+    expect(releasesEtag).toMatch(/^W\/"[A-Za-z0-9_-]+"$/);
+
+    const notModifiedReleases = await app.inject({
+      url: '/releases',
+      headers: { 'if-none-match': releasesEtag },
+    });
+    expect(notModifiedReleases.statusCode).toBe(304);
+    expect(notModifiedReleases.body).toBe('');
+
+    const firstCampaigns = await app.inject({ url: '/campaigns' });
+    expect(firstCampaigns.statusCode).toBe(200);
+    const campaignsEtag = String(firstCampaigns.headers.etag ?? '');
+    expect(campaignsEtag).toMatch(/^W\/"[A-Za-z0-9_-]+"$/);
+
+    const notModifiedCampaigns = await app.inject({
+      url: '/campaigns',
+      headers: { 'if-none-match': `"other", ${campaignsEtag}` },
+    });
+    expect(notModifiedCampaigns.statusCode).toBe(304);
+    expect(notModifiedCampaigns.body).toBe('');
+
+    // Once new data is indexed, the ETag changes and stale If-None-Match returns 200 with fresh body
+    const campaign = chainCampaign({ raised: 400n, released: 400n, milestonesReleased: 1 });
+    const indexer = new Indexer({
+      db,
+      cache: app.cache,
+      contractId: CONTRACT_ID,
+      pollMs: 1000,
+      log: app.log,
+      source: {
+        getEvents: async () =>
+          ({
+            events: [
+              events.created(0n, campaign.creator),
+              events.released(0n, 0, 400n, 'ipfs://proof-2'),
+            ],
+            cursor: 'c2',
+            latestLedger: 2,
+          }) as never,
+        getHealth: async () => ({ oldestLedger: 1, latestLedger: 2 }),
+      },
+      contract: { getCampaign: async () => campaign },
+    });
+    await indexer.syncOnce();
+
+    const changedReleases = await app.inject({
+      url: '/releases',
+      headers: { 'if-none-match': releasesEtag },
+    });
+    expect(changedReleases.statusCode).toBe(200);
+    expect(changedReleases.headers.etag).not.toBe(releasesEtag);
+    expect(changedReleases.json().items).toHaveLength(1);
+
+    const changedCampaigns = await app.inject({
+      url: '/campaigns',
+      headers: { 'if-none-match': campaignsEtag },
+    });
+    expect(changedCampaigns.statusCode).toBe(200);
+    expect(changedCampaigns.headers.etag).not.toBe(campaignsEtag);
+    expect(changedCampaigns.json().items).toHaveLength(1);
+  });
 });

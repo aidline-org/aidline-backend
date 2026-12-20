@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
+import { sendWithEtag } from '../lib/cache.js';
 import { csvDocument, csvRow } from '../lib/csv.js';
 import { notFound, pagination } from '../lib/http.js';
 import { documentRoute } from '../lib/openapi.js';
@@ -190,7 +191,7 @@ export async function campaignRoutes(app: FastifyInstance) {
   app.get(
     '/campaigns',
     documentRoute({ tag: 'campaigns', querystring: listQuery }),
-    async (req) => {
+    async (req, reply) => {
       const q = listQuery.parse(req.query);
       const where: string[] = [];
       const params: unknown[] = [];
@@ -235,7 +236,8 @@ export async function campaignRoutes(app: FastifyInstance) {
         params,
       );
       const total = rows[0]?.total ?? 0;
-      return { items: rows.map(({ total: _t, ...r }) => r), total };
+      const body = { items: rows.map(({ total: _t, ...r }) => r), total };
+      return sendWithEtag(req, reply, body);
     },
   );
 

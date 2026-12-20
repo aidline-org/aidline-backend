@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
-import { setCacheHeaders } from '../lib/cache.js';
+import { sendWithEtag, setCacheHeaders } from '../lib/cache.js';
 import { pagination } from '../lib/http.js';
 import { amount, nullableString, paginationQuery } from '../lib/openapi.js';
 
@@ -95,7 +95,7 @@ export async function releaseRoutes(app: FastifyInstance) {
       const key = `releases:${q.limit}:${q.offset}`;
       const cached = app.cache.get<unknown>(key);
       setCacheHeaders(reply, cached !== undefined);
-      if (cached !== undefined) return cached;
+      if (cached !== undefined) return sendWithEtag(req, reply, cached);
 
       const { rows } = await app.db.query(
         `SELECT r.campaign_id AS "campaignId", r.index, r.amount, r.tx_hash AS "txHash",
@@ -121,7 +121,7 @@ export async function releaseRoutes(app: FastifyInstance) {
         })),
       };
       app.cache.set(key, result);
-      return result;
+      return sendWithEtag(req, reply, result);
     },
   );
 }

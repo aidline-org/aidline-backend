@@ -1,4 +1,6 @@
-import type { FastifyReply } from 'fastify';
+import { createHash } from 'node:crypto';
+
+import type { FastifyReply, FastifyRequest } from 'fastify';
 
 /**
  * A tiny in-memory cache for the read endpoints the frontend calls on every
@@ -43,4 +45,48 @@ export class ResponseCache {
 export function setCacheHeaders(reply: FastifyReply, hit: boolean): void {
   reply.header('cache-control', `public, max-age=${CACHE_MAX_AGE}`);
   reply.header('x-cache', hit ? 'HIT' : 'MISS');
+}
+
+/** Computes a deterministic weak ETag for a JSON response payload (#280). */
+export function computeEtag(payload: unknown): string {
+  const digest = createHash('sha256')
+    .update(JSON.stringify(payload))
+    .digest('base64url')
+    .slice(0, 22);
+  return `W/"${digest}"`;
+}
+
+function stripWeak(tag: string): string {
+  return tag.startsWith('W/') ? tag.slice(2) : tag;
+}
+
+/** RFC 9110 weak ETag comparison supporting `*` and comma-separated `If-None-Match` lists. */
+export function etagMatches(header: string | string[] | undefined, etag: string): boolean {
+  if (!header) return false;
+  const raw = Array.isArray(header) ? header.join(',') : header;
+  const target = stripWeak(etag.trim());
+  for (const part of raw.split(',')) {
+    const candidate = part.trim();
+    if (!candidate) continue;
+    if (candidate === '*') return true;
+    if (stripWeak(candidate) === target) return true;
+  }
+  return false;
+}
+
+/**
+ * Sets `ETag` on the response and short-circuits with `304 Not Modified` (empty
+ * body) when the request's `If-None-Match` header matches.
+ */
+export function sendWithEtag<T>(
+  req: FastifyRequest,
+  reply: FastifyReply,
+  payload: T,
+): T | FastifyReply {
+  const etag = computeEtag(payload);
+  reply.header('etag', etag);
+  if (etagMatches(req.headers['if-none-match'], etag)) {
+    return reply.code(304).send();
+  }
+  return payload;
 }
