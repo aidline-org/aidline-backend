@@ -718,4 +718,61 @@ describe('API', () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toMatch(/html/);
   });
+
+  it('stores vf_reass verifier reassignment history and returns it on campaign detail', async () => {
+    const { nativeToScVal, xdr } = await import('@stellar/stellar-sdk');
+    const v1 = account();
+    const v2 = account();
+    const v3 = account();
+    const campaign = chainCampaign({ id: 0n, verifier: v1 });
+    await index(campaign, [events.created(0n, campaign.creator)]);
+
+    expect((await app.inject({ url: '/campaigns/0' })).json().verifierHistory).toEqual([]);
+
+    const reass1 = {
+      ...events.donated(0n, v1, 1n),
+      id: 'reass-1',
+      ledger: 42,
+      txHash: 'tx-reass-1',
+      ledgerClosedAt: '2026-10-01T10:00:00Z',
+      topic: [xdr.ScVal.scvSymbol('vf_reass'), xdr.ScVal.scvU64(xdr.Uint64.fromString('0'))],
+      value: xdr.ScVal.scvVec([
+        nativeToScVal(v1, { type: 'address' }),
+        nativeToScVal(v2, { type: 'address' }),
+      ]),
+    };
+    const reass2 = {
+      ...events.donated(0n, v2, 1n),
+      id: 'reass-2',
+      ledger: 99,
+      txHash: 'tx-reass-2',
+      ledgerClosedAt: '2026-10-02T12:00:00Z',
+      topic: [xdr.ScVal.scvSymbol('vf_reass'), xdr.ScVal.scvU64(xdr.Uint64.fromString('0'))],
+      value: xdr.ScVal.scvVec([
+        nativeToScVal(v2, { type: 'address' }),
+        nativeToScVal(v3, { type: 'address' }),
+      ]),
+    };
+
+    await index(chainCampaign({ id: 0n, verifier: v3 }), [reass1, reass2, reass1]);
+
+    const detail = (await app.inject({ url: '/campaigns/0' })).json();
+    expect(detail.verifier).toBe(v3);
+    expect(detail.verifierHistory).toEqual([
+      {
+        oldVerifier: v1,
+        newVerifier: v2,
+        ledger: 42,
+        txHash: 'tx-reass-1',
+        changedAt: '2026-10-01T10:00:00.000Z',
+      },
+      {
+        oldVerifier: v2,
+        newVerifier: v3,
+        ledger: 99,
+        txHash: 'tx-reass-2',
+        changedAt: '2026-10-02T12:00:00.000Z',
+      },
+    ]);
+  });
 });

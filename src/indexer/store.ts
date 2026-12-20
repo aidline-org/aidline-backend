@@ -187,6 +187,29 @@ export async function recordEvent(client: PoolClient, ev: AidlineEvent): Promise
         [ev.verifier, ev.active],
       );
       return;
+    case 'verifier_reassigned': {
+      const inserted = await client.query(
+        `INSERT INTO verifier_reassignments
+           (event_id, campaign_id, old_verifier, new_verifier, ledger, tx_hash, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`,
+        [
+          ev.eventId,
+          ev.campaignId.toString(),
+          ev.oldVerifier,
+          ev.newVerifier,
+          ev.ledger,
+          ev.txHash,
+          ev.closedAt,
+        ],
+      );
+      if ((inserted.rowCount ?? 0) > 0) {
+        await client.query(`UPDATE campaigns SET verifier = $2, updated_at = now() WHERE id = $1`, [
+          ev.campaignId.toString(),
+          ev.newVerifier,
+        ]);
+      }
+      return;
+    }
     case 'pledge_created':
       await client.query(
         `INSERT INTO pledge_events (event_id,event_type,pledge_id,campaign_id,donor,amount,ledger,tx_hash,created_at) VALUES ($1,'created',$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
