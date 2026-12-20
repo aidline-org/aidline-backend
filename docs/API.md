@@ -440,6 +440,14 @@ A CSV file of one donor's donations and refunds, oldest first. It uses the same 
 
 **Errors**: `400 validation_error` when the address is not a valid Stellar account.
 
+## Sponsors
+
+### `GET /sponsors/:address`
+
+Cross-campaign matching pool history for one sponsor address: `totalDeposited`, `totalMatched`, `totalReturned`, `totalRemaining` (exact decimal strings), and `pools` (each campaign's deposited, matched, returned, remaining amounts, `ratioBps`, `cap`, and `latestDepositAt`).
+
+**Errors**: `400 validation_error` when the address is not a valid Stellar account.
+
 ## Events
 
 ### `GET /events`

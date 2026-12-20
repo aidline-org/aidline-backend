@@ -718,4 +718,83 @@ describe('API', () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toMatch(/html/);
   });
+
+  it('returns cross-campaign sponsor history totals and pools on GET /sponsors/:address', async () => {
+    const sponsor = account();
+    const otherSponsor = account();
+    const donor = account();
+
+    const empty = await app.inject({ url: `/sponsors/${sponsor}` });
+    expect(empty.statusCode).toBe(200);
+    expect(empty.json()).toEqual({
+      address: sponsor,
+      totalDeposited: '0',
+      totalMatched: '0',
+      totalReturned: '0',
+      totalRemaining: '0',
+      pools: [],
+    });
+
+    const c0 = chainCampaign({ id: 0n });
+    const c1 = chainCampaign({ id: 1n });
+    await index(c0, [events.created(0n, c0.creator)]);
+    await index(c1, [events.created(1n, c1.creator)]);
+
+    await db.query(
+      `INSERT INTO sponsor_pool_deposits
+         (event_id, ledger, tx_hash, created_at, campaign_id, sponsor, amount, ratio_bps, cap)
+       VALUES
+         ('d1', 10, 'txd1', '2026-10-01T10:00:00Z', 0, $1, '1000', 10000, '1000'),
+         ('d2', 11, 'txd2', '2026-10-02T10:00:00Z', 1, $1, '2000', 5000,  '2000'),
+         ('d3', 12, 'txd3', '2026-10-03T10:00:00Z', 0, $2, '9999', 10000, '9999')`,
+      [sponsor, otherSponsor],
+    );
+    await db.query(
+      `INSERT INTO sponsor_pool_matches
+         (event_id, ledger, tx_hash, created_at, campaign_id, sponsor, donor, donation_amount, matched_amount)
+       VALUES
+         ('m1', 13, 'txm1', '2026-10-02T11:00:00Z', 0, $1, $2, '400', '400'),
+         ('m2', 14, 'txm2', '2026-10-02T12:00:00Z', 1, $1, $2, '600', '300')`,
+      [sponsor, donor],
+    );
+    await db.query(
+      `INSERT INTO sponsor_pool_returns
+         (event_id, ledger, tx_hash, created_at, campaign_id, sponsor, amount)
+       VALUES ('r1', 15, 'txr1', '2026-10-03T12:00:00Z', 0, $1, '600')`,
+      [sponsor],
+    );
+
+    const res = await app.inject({ url: `/sponsors/${sponsor}` });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      address: sponsor,
+      totalDeposited: '3000',
+      totalMatched: '700',
+      totalReturned: '600',
+      totalRemaining: '1700',
+      pools: [
+        expect.objectContaining({
+          campaignId: '1',
+          deposited: '2000',
+          matched: '300',
+          returned: '0',
+          remaining: '1700',
+          ratioBps: 5000,
+          cap: '2000',
+        }),
+        expect.objectContaining({
+          campaignId: '0',
+          deposited: '1000',
+          matched: '400',
+          returned: '600',
+          remaining: '0',
+          ratioBps: 10000,
+          cap: '1000',
+        }),
+      ],
+    });
+
+    const bad = await app.inject({ url: '/sponsors/not-an-address' });
+    expect(bad.statusCode).toBe(400);
+  });
 });

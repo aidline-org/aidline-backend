@@ -21,6 +21,7 @@ import { registerMetrics } from './metrics.js';
 import { alertRoutes } from './routes/alerts.js';
 import { campaignRoutes } from './routes/campaigns.js';
 import { donorRoutes } from './routes/donors.js';
+import { sponsorRoutes } from './routes/sponsors.js';
 import { eventRoutes } from './routes/events.js';
 import { metaRoutes } from './routes/meta.js';
 import { metadataRoutes } from './routes/metadata.js';
@@ -172,6 +173,7 @@ export async function buildApp(
         { name: 'proofs', description: 'Verifier evidence uploads' },
         { name: 'verifiers', description: 'Verifier profiles and applications' },
         { name: 'donors', description: 'Donor profiles and donation history' },
+        { name: 'sponsors', description: 'Sponsor matching pool history across campaigns' },
         { name: 'alerts', description: 'Recent GDACS disaster alerts' },
         { name: 'webhooks', description: 'Milestone release webhook subscriptions' },
         {
@@ -280,6 +282,7 @@ export async function buildApp(
   await app.register(releaseRoutes);
   await app.register(verifierRoutes);
   await app.register(donorRoutes);
+  await app.register(sponsorRoutes);
   await app.register(alertRoutes);
   await app.register(webhookRoutes);
   await app.register(eventRoutes);
