@@ -718,4 +718,67 @@ describe('API', () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toMatch(/html/);
   });
+
+  it('lists uploaded proofs for a campaign with release usage flags on GET /campaigns/:id/proofs', async () => {
+    const campaign = chainCampaign({ id: 0n, milestones: [500n, 500n] });
+    await index(campaign, [events.created(0n, campaign.creator)]);
+
+    const p1 = '11111111-1111-4111-8111-111111111111';
+    const p2 = '22222222-2222-4222-8222-222222222222';
+    await db.query(
+      `INSERT INTO proofs (id, campaign_id, milestone_index, note, files)
+       VALUES
+         ($1, 0, 0, 'Delivered 500 clean water kits', $3::jsonb),
+         ($2, 0, 1, 'Pending clinic generator delivery', $4::jsonb)`,
+      [
+        p1,
+        p2,
+        JSON.stringify([
+          {
+            name: 'kit.png',
+            type: 'image/png',
+            size: 120,
+            url: `proofs/${p1}/0.png`,
+            thumbnailUrl: `proofs/${p1}/0-thumb.png`,
+          },
+        ]),
+        JSON.stringify([]),
+      ],
+    );
+    await index(chainCampaign({ id: 0n, released: 500n, milestonesReleased: 1 }), [
+      events.released(0n, 0, 500n, `http://api.test/proofs/${p1}`),
+    ]);
+
+    const res = await app.inject({ url: '/campaigns/0/proofs' });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.total).toBe(2);
+    expect(body.items).toEqual([
+      expect.objectContaining({
+        id: p1,
+        milestoneIndex: 0,
+        note: 'Delivered 500 clean water kits',
+        usedInRelease: true,
+        releaseTxHash: expect.any(String),
+        files: [
+          expect.objectContaining({
+            name: 'kit.png',
+            url: `http://api.test/uploads/proofs/${p1}/0.png`,
+            thumbnailUrl: `http://api.test/uploads/proofs/${p1}/0-thumb.png`,
+          }),
+        ],
+      }),
+      expect.objectContaining({
+        id: p2,
+        milestoneIndex: 1,
+        note: 'Pending clinic generator delivery',
+        usedInRelease: false,
+        releaseTxHash: null,
+        files: [],
+      }),
+    ]);
+
+    const missing = await app.inject({ url: '/campaigns/999/proofs' });
+    expect(missing.statusCode).toBe(404);
+  });
 });

@@ -308,6 +308,58 @@ export async function campaignRoutes(app: FastifyInstance) {
   );
 
   app.get(
+    '/campaigns/:id/proofs',
+    documentRoute({ tag: 'campaigns', params: campaignIdParam, querystring: pagination }),
+    async (req, reply) => {
+      const { id } = campaignIdParam.parse(req.params);
+      const exists = await app.db.query('SELECT 1 FROM campaigns WHERE id = $1', [id.toString()]);
+      if (!exists.rows[0]) return notFound(reply, 'campaign');
+      const q = pagination.parse(req.query);
+      const base = app.config.PUBLIC_BASE_URL;
+      const [{ rows }, { rows: totals }] = await Promise.all([
+        app.db.query<{
+          id: string;
+          milestoneIndex: number;
+          note: string;
+          files: unknown;
+          createdAt: Date | string;
+          usedInRelease: boolean;
+          releaseTxHash: string | null;
+        }>(
+          `SELECT p.id,
+                  p.milestone_index AS "milestoneIndex",
+                  p.note,
+                  p.files,
+                  p.created_at AS "createdAt",
+                  (r.event_id IS NOT NULL) AS "usedInRelease",
+                  r.tx_hash AS "releaseTxHash"
+           FROM proofs p
+           LEFT JOIN LATERAL (
+             SELECT event_id, tx_hash
+             FROM milestone_releases
+             WHERE proof_id = p.id
+             ORDER BY created_at DESC, event_id DESC
+             LIMIT 1
+           ) r ON true
+           WHERE p.campaign_id = $1
+           ORDER BY p.milestone_index ASC, p.created_at DESC, p.id ASC
+           LIMIT $2 OFFSET $3`,
+          [id.toString(), q.limit, q.offset],
+        ),
+        app.db.query<{ count: number }>(
+          'SELECT count(*)::int AS count FROM proofs WHERE campaign_id = $1',
+          [id.toString()],
+        ),
+      ]);
+      const items = rows.map((row) => {
+        const files = typeof row.files === 'string' ? JSON.parse(row.files) : row.files;
+        return normalizeProofFiles({ ...row, files: Array.isArray(files) ? files : [] }, base);
+      });
+      return { items, total: totals[0]?.count ?? 0 };
+    },
+  );
+
+  app.get(
     '/campaigns/:id/pledges',
     documentRoute({ tag: 'campaigns', params: campaignIdParam, querystring: pagination }),
     async (req) => {

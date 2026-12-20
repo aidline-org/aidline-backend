@@ -212,6 +212,10 @@ Query: `limit` (max 100, default 20), `offset`.
 
 The milestone payouts for one campaign, newest first, without the rest of the campaign. Use it when you only need the payout history, for example to page through it. Each item has `index`, `amount`, `releasedAt`, `txHash`, `proofUri` and `proof` (the same shape as the milestone timeline in `GET /campaigns/:id`, or `null` when no proof is linked).
 
+### `GET /campaigns/:id/proofs`
+
+Lists proofs uploaded for a campaign's milestones (`id`, `milestoneIndex`, `note`, `files`, `createdAt`, `usedInRelease`, and `releaseTxHash`), accepting `limit` (1–100, default 20) and `offset` (default 0) and returning `{ items, total }`. Returns `404` when the campaign does not exist.
+
 Query: `limit` (max 100, default 20), `offset`. Releases that share a timestamp are ordered by event id so pages never repeat or skip an item.
 
 ```json
