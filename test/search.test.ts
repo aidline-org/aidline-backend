@@ -41,7 +41,11 @@ describe('Full-text search (?q=)', () => {
     await db.end();
   });
 
-  async function createCampaign(id: bigint, metaOverride: Record<string, unknown>) {
+  async function createCampaign(
+    id: bigint,
+    metaOverride: Record<string, unknown>,
+    campaignOverride: Partial<ChainCampaign> = {},
+  ) {
     const meta = (
       await app.inject({
         method: 'POST',
@@ -57,9 +61,35 @@ describe('Full-text search (?q=)', () => {
       })
     ).json();
 
-    const campaign = chainCampaign({ id, metadataUri: meta.uri });
+    const campaign = chainCampaign({ id, metadataUri: meta.uri, ...campaignOverride });
     await index(campaign, [events.created(id, campaign.creator)]);
   }
+
+  it('honors ending_soon sort with search', async () => {
+    await createCampaign(0n, { title: 'Flood relief alpha' }, { deadline: 200n });
+    await createCampaign(1n, { title: 'Flood relief beta' }, { deadline: 100n });
+
+    const res = await app.inject({ url: '/campaigns?q=flood&sort=ending_soon' });
+    expect(res.json().items.map((item: { id: string }) => item.id)).toEqual(['1', '0']);
+  });
+
+  it('honors most_funded sort with search', async () => {
+    await createCampaign(0n, { title: 'Flood relief alpha' }, { raised: 100n });
+    await createCampaign(1n, { title: 'Flood relief beta' }, { raised: 200n });
+
+    const res = await app.inject({ url: '/campaigns?q=flood&sort=most_funded' });
+    expect(res.json().items.map((item: { id: string }) => item.id)).toEqual(['1', '0']);
+  });
+
+  it('honors newest sort with search', async () => {
+    await createCampaign(0n, { title: 'Flood relief alpha' });
+    await createCampaign(1n, { title: 'Flood relief beta' });
+    await db.query(`UPDATE campaigns SET created_at = now() - interval '2 days' WHERE id = '0'`);
+    await db.query(`UPDATE campaigns SET created_at = now() WHERE id = '1'`);
+
+    const res = await app.inject({ url: '/campaigns?q=flood&sort=newest' });
+    expect(res.json().items.map((item: { id: string }) => item.id)).toEqual(['1', '0']);
+  });
 
   it('searches by title', async () => {
     await createCampaign(0n, { title: 'Hurricane relief effort' });

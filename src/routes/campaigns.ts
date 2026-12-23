@@ -72,7 +72,7 @@ const listQuery = pagination.extend({
     .optional()
     .transform((v) => v || undefined),
   // #9: sort order
-  sort: z.enum(['newest', 'ending_soon', 'most_funded']).default('newest'),
+  sort: z.enum(['newest', 'ending_soon', 'most_funded']).optional(),
   // #290: `true` keeps campaigns with an active sponsor pool, `false` keeps the rest.
   matching: z
     .enum(['true', 'false'])
@@ -529,11 +529,13 @@ export async function campaignRoutes(app: FastifyInstance) {
 
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-      // When a full-text search term is present, rank by relevance first; otherwise
-      // use the requested sort order.
+      // An explicit sort is honored for searches. Relevance remains the default
+      // only when a search is present and no sort was requested.
       const orderBy = searchParamIndex
-        ? `ts_rank(m.search_vector, websearch_to_tsquery('english', $${searchParamIndex})) DESC, c.created_at DESC`
-        : SORT_MAP[q.sort];
+        ? q.sort
+          ? SORT_MAP[q.sort]
+          : `ts_rank(m.search_vector, websearch_to_tsquery('english', $${searchParamIndex})) DESC, c.created_at DESC`
+        : SORT_MAP[q.sort ?? 'newest'];
 
       params.push(q.limit, q.offset);
       const { rows } = await app.db.query(
