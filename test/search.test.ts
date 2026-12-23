@@ -150,6 +150,26 @@ describe('Full-text search (?q=)', () => {
     expect(res.json().items[0].id).toBe('0');
   });
 
+  it('composes category and location filters with search', async () => {
+    await createCampaign(0n, {
+      title: 'Flood relief Haiti',
+      category: 'flood',
+      location: 'Les Cayes, Haiti',
+    });
+    await createCampaign(1n, {
+      title: 'Flood relief Kenya',
+      category: 'flood',
+      location: 'Nairobi, Kenya',
+    });
+
+    const res = await app.inject({
+      url: '/campaigns?q=flood&category=flood&location=HAITI',
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().total).toBe(1);
+    expect(res.json().items[0].id).toBe('0');
+  });
+
   it('supports pagination alongside search', async () => {
     await createCampaign(0n, { title: 'Match one' });
     await createCampaign(1n, { title: 'Match two' });

@@ -166,7 +166,7 @@ Snapshots are taken once per UTC day. `snapshotDate` is the UTC date of the snap
 
 ### `GET /campaigns`
 
-Query: `q` (full text search), `kind` (`emergency` | `climate`), `status` (`active` | `completed` | `cancelled` | `expired`), `creator`, `verifier`, `matching` (`true` | `false`), `limit` (max 100), `offset`.
+Query: `q` (full text search), `kind` (`emergency` | `climate`), `status` (`active` | `completed` | `cancelled` | `expired`), `creator`, `verifier`, `category` (exact metadata category match), `location` (case-insensitive metadata location contains), `matching` (`true` | `false`), `limit` (max 100), `offset`.
 
 `matching=true` returns only campaigns with an active sponsor pool, so donors can find gifts that will be matched. A pool is active when its sponsor has not had the unused balance returned and the indexed matches have not used up the deposit. `matching=false` returns the campaigns without one. Leave it out to ignore pools. Any other value is a `400`. The contract only matches donations while a campaign is open, so combine it with `status=active` to list campaigns a donor can still give to and be matched. See `GET /campaigns/:id/sponsor-pool` for a pool's balances.
 

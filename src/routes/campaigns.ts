@@ -64,6 +64,8 @@ const listQuery = pagination.extend({
   status: z.enum(['active', 'completed', 'cancelled', 'expired']).optional(),
   creator: stellarAddress.optional(),
   verifier: stellarAddress.optional(),
+  category: z.string().optional(),
+  location: z.string().optional(),
   // #2: full-text search across title, summary, location and organizer
   // A blank search is treated as no search.
   q: z
@@ -514,6 +516,11 @@ export async function campaignRoutes(app: FastifyInstance) {
       if (q.status) add(`${STATUS_SQL} = ?`, q.status);
       if (q.creator) add('c.creator = ?', q.creator);
       if (q.verifier) add('c.verifier = ?', q.verifier);
+      if (q.category) add('m.category = ?', q.category);
+      if (q.location) {
+        params.push(`%${q.location}%`);
+        where.push(`m.location ILIKE $${params.length}`);
+      }
       if (q.matching !== undefined)
         where.push(q.matching ? ACTIVE_POOL_SQL : `NOT ${ACTIVE_POOL_SQL}`);
 
