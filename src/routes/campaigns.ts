@@ -64,6 +64,8 @@ const listQuery = pagination.extend({
   status: z.enum(['active', 'completed', 'cancelled', 'expired']).optional(),
   creator: stellarAddress.optional(),
   verifier: stellarAddress.optional(),
+  category: z.string().optional(),
+  location: z.string().optional(),
   // #2: full-text search across title, summary, location and organizer
   // A blank search is treated as no search.
   q: z
@@ -72,7 +74,7 @@ const listQuery = pagination.extend({
     .optional()
     .transform((v) => v || undefined),
   // #9: sort order
-  sort: z.enum(['newest', 'ending_soon', 'most_funded']).default('newest'),
+  sort: z.enum(['newest', 'ending_soon', 'most_funded']).optional(),
   // #290: `true` keeps campaigns with an active sponsor pool, `false` keeps the rest.
   matching: z
     .enum(['true', 'false'])
@@ -106,7 +108,8 @@ const STATUS_SQL = `CASE WHEN c.status = 'active' AND c.deadline < now() THEN 'e
 const CAMPAIGN_COLUMNS = `
   c.id, c.kind, ${STATUS_SQL} AS status, c.creator, c.beneficiary, c.verifier, c.token,
   v.org_name AS "verifierName",
-  c.goal, c.raised, c.released, COALESCE(cl.claimed_total, 0)::text AS "claimedTotal",
+  c.goal, c.raised, c.released, COALESCE(rt.refunded, 0)::text AS refunded,
+  COALESCE(cl.claimed_total, 0)::text AS "claimedTotal",
   c.milestones, c.milestones_released AS "milestonesReleased",
   c.min_donation AS "minDonation", c.challenge_window AS "challengeWindow",
   c.approval_cooldown AS "approvalCooldown", c.deadline, c.metadata_uri AS "metadataUri",
@@ -143,6 +146,13 @@ const CLAIM_TOTALS_JOIN = `
     FROM milestone_claims
     GROUP BY campaign_id
   ) cl ON cl.campaign_id = c.id`;
+
+const REFUNDED_TOTALS_JOIN = `
+  LEFT JOIN (
+    SELECT campaign_id, sum(amount)::numeric AS refunded
+    FROM refunds
+    GROUP BY campaign_id
+  ) rt ON rt.campaign_id = c.id`;
 
 const CSV_HEADERS = [
   'type',
@@ -199,6 +209,7 @@ const campaignSchema = {
     goal: amount,
     raised: amount,
     released: amount,
+    refunded: amount,
     claimedTotal: amount,
     milestones: { type: 'array', items: amount, description: 'Amount of each milestone' },
     milestonesReleased: { type: 'integer' },
@@ -514,6 +525,11 @@ export async function campaignRoutes(app: FastifyInstance) {
       if (q.status) add(`${STATUS_SQL} = ?`, q.status);
       if (q.creator) add('c.creator = ?', q.creator);
       if (q.verifier) add('c.verifier = ?', q.verifier);
+      if (q.category) add('m.category = ?', q.category);
+      if (q.location) {
+        params.push(`%${q.location}%`);
+        where.push(`m.location ILIKE $${params.length}`);
+      }
       if (q.matching !== undefined)
         where.push(q.matching ? ACTIVE_POOL_SQL : `NOT ${ACTIVE_POOL_SQL}`);
 
@@ -524,16 +540,27 @@ export async function campaignRoutes(app: FastifyInstance) {
       if (q.q) {
         params.push(q.q);
         searchParamIndex = params.length;
-        where.push(`m.search_vector @@ websearch_to_tsquery('english', $${searchParamIndex})`);
+        const lastWord = q.q.trim().split(/\s+/).pop() ?? q.q;
+        params.push(lastWord);
+        const lastWordParamIndex = params.length;
+        const prefixQuery = `(to_tsquery('english', regexp_replace(plainto_tsquery('english', $${lastWordParamIndex})::text, '''', '', 'g') || ':*'))`;
+        const priorQuery = `btrim(regexp_replace($${searchParamIndex}, '[[:space:]]+[^[:space:]]+[[:space:]]*$', ''))`;
+        where.push(
+          `(m.search_vector @@ websearch_to_tsquery('english', $${searchParamIndex}) OR ` +
+            `m.search_vector @@ (CASE WHEN ${priorQuery} = '' THEN ${prefixQuery} ` +
+            `ELSE websearch_to_tsquery('english', ${priorQuery}) && ${prefixQuery} END))`,
+        );
       }
 
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-      // When a full-text search term is present, rank by relevance first; otherwise
-      // use the requested sort order.
+      // An explicit sort is honored for searches. Relevance remains the default
+      // only when a search is present and no sort was requested.
       const orderBy = searchParamIndex
-        ? `ts_rank(m.search_vector, websearch_to_tsquery('english', $${searchParamIndex})) DESC, c.created_at DESC`
-        : SORT_MAP[q.sort];
+        ? q.sort
+          ? SORT_MAP[q.sort]
+          : `ts_rank(m.search_vector, websearch_to_tsquery('english', $${searchParamIndex})) DESC, c.created_at DESC`
+        : SORT_MAP[q.sort ?? 'newest'];
 
       params.push(q.limit, q.offset);
       const { rows } = await app.db.query(
@@ -543,6 +570,7 @@ export async function campaignRoutes(app: FastifyInstance) {
        LEFT JOIN verifiers v ON v.address = c.verifier
        ${DONOR_COUNTS_JOIN}
        ${REFUND_COUNTS_JOIN}
+       ${REFUNDED_TOTALS_JOIN}
        ${CLAIM_TOTALS_JOIN}
        ${whereSql}
        ORDER BY ${orderBy}
@@ -598,6 +626,7 @@ export async function campaignRoutes(app: FastifyInstance) {
        LEFT JOIN verifiers v ON v.address = c.verifier
        ${DONOR_COUNTS_JOIN}
        ${REFUND_COUNTS_JOIN}
+       ${REFUNDED_TOTALS_JOIN}
        ${CLAIM_TOTALS_JOIN}
        WHERE c.id = $1`,
         [id.toString()],

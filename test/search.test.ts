@@ -5,6 +5,7 @@ import type { Db } from '../src/db/pool.js';
 import { Indexer } from '../src/indexer/indexer.js';
 import type { ChainCampaign } from '../src/stellar/contract.js';
 import {
+  account,
   chainCampaign,
   CONTRACT_ID,
   events,
@@ -41,7 +42,11 @@ describe('Full-text search (?q=)', () => {
     await db.end();
   });
 
-  async function createCampaign(id: bigint, metaOverride: Record<string, unknown>) {
+  async function createCampaign(
+    id: bigint,
+    metaOverride: Record<string, unknown>,
+    campaignOverride: Partial<ChainCampaign> = {},
+  ) {
     const meta = (
       await app.inject({
         method: 'POST',
@@ -57,9 +62,32 @@ describe('Full-text search (?q=)', () => {
       })
     ).json();
 
-    const campaign = chainCampaign({ id, metadataUri: meta.uri });
+    const campaign = chainCampaign({ id, metadataUri: meta.uri, ...campaignOverride });
     await index(campaign, [events.created(id, campaign.creator)]);
   }
+
+  it('honors ending_soon sort with search', async () => {
+    await createCampaign(0n, { title: 'Flood relief alpha' }, { deadline: 200n });
+    await createCampaign(1n, { title: 'Flood relief beta' }, { deadline: 100n });
+    const res = await app.inject({ url: '/campaigns?q=flood&sort=ending_soon' });
+    expect(res.json().items.map((item: { id: string }) => item.id)).toEqual(['1', '0']);
+  });
+
+  it('honors most_funded sort with search', async () => {
+    await createCampaign(0n, { title: 'Flood relief alpha' }, { raised: 100n });
+    await createCampaign(1n, { title: 'Flood relief beta' }, { raised: 200n });
+    const res = await app.inject({ url: '/campaigns?q=flood&sort=most_funded' });
+    expect(res.json().items.map((item: { id: string }) => item.id)).toEqual(['1', '0']);
+  });
+
+  it('honors newest sort with search', async () => {
+    await createCampaign(0n, { title: 'Flood relief alpha' });
+    await createCampaign(1n, { title: 'Flood relief beta' });
+    await db.query(`UPDATE campaigns SET created_at = now() - interval '2 days' WHERE id = '0'`);
+    await db.query(`UPDATE campaigns SET created_at = now() WHERE id = '1'`);
+    const res = await app.inject({ url: '/campaigns?q=flood&sort=newest' });
+    expect(res.json().items.map((item: { id: string }) => item.id)).toEqual(['1', '0']);
+  });
 
   it('searches by title', async () => {
     await createCampaign(0n, { title: 'Hurricane relief effort' });
@@ -70,6 +98,32 @@ describe('Full-text search (?q=)', () => {
     const body = res.json();
     expect(body.total).toBe(1);
     expect(body.items[0].id).toBe('0');
+  });
+
+  it('matches partial words in the last search term', async () => {
+    await createCampaign(0n, { title: 'Flood relief effort' });
+    await createCampaign(1n, { title: 'Drought support fund' });
+    const res = await app.inject({ url: '/campaigns?q=flo' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().total).toBe(1);
+    expect(res.json().items[0].id).toBe('0');
+  });
+
+  it('includes refunded totals on campaign list and detail responses', async () => {
+    await createCampaign(0n, { title: 'Refunded flood relief' });
+    await db.query(
+      `INSERT INTO refunds (event_id, campaign_id, donor, amount, ledger, tx_hash, created_at)
+       VALUES ('refund-test', '0', $1, 125000, 1, 'tx-refund', now())`,
+      [account()],
+    );
+    const listRes = await app.inject({ url: '/campaigns' });
+    expect(listRes.statusCode).toBe(200);
+    expect(listRes.json().items.find((item: { id: string }) => item.id === '0').refunded).toBe(
+      '125000',
+    );
+    const detailRes = await app.inject({ url: '/campaigns/0' });
+    expect(detailRes.statusCode).toBe(200);
+    expect(detailRes.json().refunded).toBe('125000');
   });
 
   it('searches by summary', async () => {
@@ -146,6 +200,25 @@ describe('Full-text search (?q=)', () => {
     await db.query(`UPDATE campaigns SET kind = 'emergency' WHERE id = '1'`);
 
     const res = await app.inject({ url: '/campaigns?q=hurricane&kind=climate' });
+    expect(res.json().total).toBe(1);
+    expect(res.json().items[0].id).toBe('0');
+  });
+
+  it('composes category and location filters with search', async () => {
+    await createCampaign(0n, {
+      title: 'Flood relief Haiti',
+      category: 'flood',
+      location: 'Les Cayes, Haiti',
+    });
+    await createCampaign(1n, {
+      title: 'Flood relief Kenya',
+      category: 'flood',
+      location: 'Nairobi, Kenya',
+    });
+    const res = await app.inject({
+      url: '/campaigns?q=flood&category=flood&location=HAITI',
+    });
+    expect(res.statusCode).toBe(200);
     expect(res.json().total).toBe(1);
     expect(res.json().items[0].id).toBe('0');
   });

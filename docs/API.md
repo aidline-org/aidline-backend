@@ -166,11 +166,11 @@ Snapshots are taken once per UTC day. `snapshotDate` is the UTC date of the snap
 
 ### `GET /campaigns`
 
-Query: `q` (full text search), `kind` (`emergency` | `climate`), `status` (`active` | `completed` | `cancelled` | `expired`), `creator`, `verifier`, `matching` (`true` | `false`), `limit` (max 100), `offset`.
+Query: `q` (full text search), `kind` (`emergency` | `climate`), `status` (`active` | `completed` | `cancelled` | `expired`), `creator`, `verifier`, `category` (exact metadata category match), `location` (case-insensitive metadata location contains), `matching` (`true` | `false`), `sort` (`newest` | `ending_soon` | `most_funded`), `limit` (max 100), `offset`.
 
 `matching=true` returns only campaigns with an active sponsor pool, so donors can find gifts that will be matched. A pool is active when its sponsor has not had the unused balance returned and the indexed matches have not used up the deposit. `matching=false` returns the campaigns without one. Leave it out to ignore pools. Any other value is a `400`. The contract only matches donations while a campaign is open, so combine it with `status=active` to list campaigns a donor can still give to and be matched. See `GET /campaigns/:id/sponsor-pool` for a pool's balances.
 
-When `q` is provided, campaigns are full-text searched across their title, summary, location, and organizer. Results are ranked deterministically by relevance (matches in title rank higher than matches in summary, etc), followed by newest first. When `q` is absent, results are just newest first.
+When `q` is provided, campaigns are full-text searched across their title, summary, location, and organizer. Relevance (matches in title rank higher than matches in summary, etc), followed by newest first, is the default when no sort is supplied. An explicit `sort` is honored even when `q` is provided. When `q` is absent, `sort` defaults to `newest`.
 
 Returns `{ items, total }`. Each item:
 
@@ -186,6 +186,7 @@ Returns `{ items, total }`. Each item:
   "minDonation": "1000000",
   "raised": "1200000000",
   "released": "1000000000",
+  "refunded": "200000000",
   "milestones": ["1000000000", "1500000000"],
   "milestonesReleased": 1,
   "deadline": "2026-10-10T01:52:32.000Z",
@@ -210,7 +211,7 @@ Returns `{ items, total }`. Each item:
 
 `expired` is computed: an active campaign whose deadline has passed. Donors can claim refunds from it.
 
-`donorCount` is the number of distinct donors who gave to the campaign. `refundCount` is the number of distinct donors who have reclaimed a refund from it, so a client can show refund progress after a cancellation. Both are on the list and on `GET /campaigns/:id`.
+`donorCount` is the number of distinct donors who gave to the campaign. `refundCount` is the number of distinct donors who have reclaimed a refund from it, so a client can show refund progress after a cancellation. `refunded` is the total amount refunded to donors and is returned as a stroop string on both the list and `GET /campaigns/:id`.
 
 ### `GET /campaigns/:id`
 
