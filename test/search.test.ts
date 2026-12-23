@@ -5,6 +5,7 @@ import type { Db } from '../src/db/pool.js';
 import { Indexer } from '../src/indexer/indexer.js';
 import type { ChainCampaign } from '../src/stellar/contract.js';
 import {
+  account,
   chainCampaign,
   CONTRACT_ID,
   events,
@@ -70,6 +71,25 @@ describe('Full-text search (?q=)', () => {
     const body = res.json();
     expect(body.total).toBe(1);
     expect(body.items[0].id).toBe('0');
+  });
+
+  it('includes refunded totals on campaign list and detail responses', async () => {
+    await createCampaign(0n, { title: 'Refunded flood relief' });
+    await db.query(
+      `INSERT INTO refunds (event_id, campaign_id, donor, amount, ledger, tx_hash, created_at)
+       VALUES ('refund-test', '0', $1, 125000, 1, 'tx-refund', now())`,
+      [account()],
+    );
+
+    const listRes = await app.inject({ url: '/campaigns' });
+    expect(listRes.statusCode).toBe(200);
+    expect(listRes.json().items.find((item: { id: string }) => item.id === '0').refunded).toBe(
+      '125000',
+    );
+
+    const detailRes = await app.inject({ url: '/campaigns/0' });
+    expect(detailRes.statusCode).toBe(200);
+    expect(detailRes.json().refunded).toBe('125000');
   });
 
   it('searches by summary', async () => {

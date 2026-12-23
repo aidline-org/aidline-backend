@@ -186,6 +186,7 @@ Returns `{ items, total }`. Each item:
   "minDonation": "1000000",
   "raised": "1200000000",
   "released": "1000000000",
+  "refunded": "200000000",
   "milestones": ["1000000000", "1500000000"],
   "milestonesReleased": 1,
   "deadline": "2026-10-10T01:52:32.000Z",
@@ -210,7 +211,7 @@ Returns `{ items, total }`. Each item:
 
 `expired` is computed: an active campaign whose deadline has passed. Donors can claim refunds from it.
 
-`donorCount` is the number of distinct donors who gave to the campaign. `refundCount` is the number of distinct donors who have reclaimed a refund from it, so a client can show refund progress after a cancellation. Both are on the list and on `GET /campaigns/:id`.
+`donorCount` is the number of distinct donors who gave to the campaign. `refundCount` is the number of distinct donors who have reclaimed a refund from it, so a client can show refund progress after a cancellation. `refunded` is the total amount refunded to donors and is returned as a stroop string on both the list and `GET /campaigns/:id`.
 
 ### `GET /campaigns/:id`
 

@@ -106,7 +106,8 @@ const STATUS_SQL = `CASE WHEN c.status = 'active' AND c.deadline < now() THEN 'e
 const CAMPAIGN_COLUMNS = `
   c.id, c.kind, ${STATUS_SQL} AS status, c.creator, c.beneficiary, c.verifier, c.token,
   v.org_name AS "verifierName",
-  c.goal, c.raised, c.released, COALESCE(cl.claimed_total, 0)::text AS "claimedTotal",
+  c.goal, c.raised, c.released, COALESCE(rt.refunded, 0)::text AS refunded,
+  COALESCE(cl.claimed_total, 0)::text AS "claimedTotal",
   c.milestones, c.milestones_released AS "milestonesReleased",
   c.min_donation AS "minDonation", c.challenge_window AS "challengeWindow",
   c.approval_cooldown AS "approvalCooldown", c.deadline, c.metadata_uri AS "metadataUri",
@@ -143,6 +144,13 @@ const CLAIM_TOTALS_JOIN = `
     FROM milestone_claims
     GROUP BY campaign_id
   ) cl ON cl.campaign_id = c.id`;
+
+const REFUNDED_TOTALS_JOIN = `
+  LEFT JOIN (
+    SELECT campaign_id, sum(amount)::numeric AS refunded
+    FROM refunds
+    GROUP BY campaign_id
+  ) rt ON rt.campaign_id = c.id`;
 
 const CSV_HEADERS = [
   'type',
@@ -199,6 +207,7 @@ const campaignSchema = {
     goal: amount,
     raised: amount,
     released: amount,
+    refunded: amount,
     claimedTotal: amount,
     milestones: { type: 'array', items: amount, description: 'Amount of each milestone' },
     milestonesReleased: { type: 'integer' },
@@ -543,6 +552,7 @@ export async function campaignRoutes(app: FastifyInstance) {
        LEFT JOIN verifiers v ON v.address = c.verifier
        ${DONOR_COUNTS_JOIN}
        ${REFUND_COUNTS_JOIN}
+       ${REFUNDED_TOTALS_JOIN}
        ${CLAIM_TOTALS_JOIN}
        ${whereSql}
        ORDER BY ${orderBy}
@@ -598,6 +608,7 @@ export async function campaignRoutes(app: FastifyInstance) {
        LEFT JOIN verifiers v ON v.address = c.verifier
        ${DONOR_COUNTS_JOIN}
        ${REFUND_COUNTS_JOIN}
+       ${REFUNDED_TOTALS_JOIN}
        ${CLAIM_TOTALS_JOIN}
        WHERE c.id = $1`,
         [id.toString()],
