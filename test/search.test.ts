@@ -72,6 +72,16 @@ describe('Full-text search (?q=)', () => {
     expect(body.items[0].id).toBe('0');
   });
 
+  it('matches partial words in the last search term', async () => {
+    await createCampaign(0n, { title: 'Flood relief effort' });
+    await createCampaign(1n, { title: 'Drought support fund' });
+
+    const res = await app.inject({ url: '/campaigns?q=flo' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().total).toBe(1);
+    expect(res.json().items[0].id).toBe('0');
+  });
+
   it('searches by summary', async () => {
     await createCampaign(0n, { summary: 'Supplying blankets and tents' });
     await createCampaign(1n, { summary: 'Providing clean water and food' });

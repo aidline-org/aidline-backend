@@ -524,7 +524,16 @@ export async function campaignRoutes(app: FastifyInstance) {
       if (q.q) {
         params.push(q.q);
         searchParamIndex = params.length;
-        where.push(`m.search_vector @@ websearch_to_tsquery('english', $${searchParamIndex})`);
+        const lastWord = q.q.trim().split(/\s+/).pop() ?? q.q;
+        params.push(lastWord);
+        const lastWordParamIndex = params.length;
+        const prefixQuery = `(to_tsquery('english', regexp_replace(plainto_tsquery('english', $${lastWordParamIndex})::text, '''', '', 'g') || ':*'))`;
+        const priorQuery = `btrim(regexp_replace($${searchParamIndex}, '[[:space:]]+[^[:space:]]+[[:space:]]*$', ''))`;
+        where.push(
+          `(m.search_vector @@ websearch_to_tsquery('english', $${searchParamIndex}) OR ` +
+            `m.search_vector @@ (CASE WHEN ${priorQuery} = '' THEN ${prefixQuery} ` +
+            `ELSE websearch_to_tsquery('english', ${priorQuery}) && ${prefixQuery} END))`,
+        );
       }
 
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
